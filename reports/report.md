@@ -20,7 +20,7 @@ The December chart holds the lane, the equipment, the weight and the market leve
 # 2. The data
 
 | | `train_test.csv` | `validation.csv` | `december_chart_inputs.csv` |
-|---|---|---|---|
+|--------------------|--------------------------|-------------------------|-----------------------------|
 | Rows | 48,000 | 12,000 | 31 |
 | Dates | 2025-01-01 – 2025-10-31 | 2025-11-01 – 2025-12-31 | 2025-12-01 – 2025-12-31 |
 | Label | `posted_rate` | hidden | to fill |
@@ -49,7 +49,7 @@ Each city has one fixed coordinate pair, and some pairs are far from the real ci
 ![Figure 4. Recorded weight, and the row counts in the table below.](figures/fig2_data_quality.png)
 
 | Issue | Rows (train / validation) | Treatment |
-|---|---|---|
+|-----------------------------|----------------------|-------------------------------------------------|
 | Label far from a structural fit | 677 / unknown | Two-pass screen, \|log residual\| > 0.4. Dropped from the fit only. Every test row is still scored. |
 | Negative weight | 292 / 145 | Replaced by the absolute value and flagged. Consistent with a sign error; the file does not prove that. |
 | Missing weight | 300 / 165 | Equipment median from the training window, then the global training median. Flagged. |
@@ -74,7 +74,7 @@ The task is a forecast: train through 31 October, predict 1 November–31 Decemb
 ![Figure 5. Folds 1–2 are the selection window. Fold 3 is reported and was not used to choose the model.](figures/fig5_backtest_design.png)
 
 | Fold | Train | Test | Role |
-|---|---|---|---|
+|------------|------------------|-------------------|---------------------------------------------------|
 | 1 | Jan–Apr | May–Jun | Selection. The test window contains a quarter-end month. |
 | 2 | Jan–Jun | Jul–Aug | Selection. The market falls from about 1.26 to about 0.95. |
 | 3 | Jan–Aug | Sep–Oct | Reported only. Used during exploration, so not an untouched test. |
@@ -119,7 +119,7 @@ The saved booster carries the locked settings rather than the library defaults: 
 Means below are the mean of the three fold scores. Every test row is included. RMSE is almost the same for every model because the far labels dominate a squared error.
 
 | Model | MAPE | MAE | RMSE | MedAPE | WAPE | Within ±5% |
-|---|---:|---:|---:|---:|---:|---:|
+|----------------------------------|---------:|---------:|---------:|-----------:|---------:|-------------:|
 | **Hybrid, quarterly, quote off (locked)** | **3.87%** | **$90** | **$626** | **1.29%** | **3.73%** | **97.8%** |
 | Hybrid, quarterly, quote on | 3.87% | $90 | $626 | 1.28% | 3.74% | 97.2% |
 | Hybrid, linear, quote on | 3.99% | $93 | $625 | 1.36% | 3.86% | 96.3% |
@@ -133,7 +133,7 @@ Means below are the mean of the three fold scores. Every test row is included. R
 Locked model, by fold, every test row:
 
 | Fold | Rows | MAPE | MAE | RMSE | MedAPE | WAPE | Within ±5% |
-|---|---:|---:|---:|---:|---:|---:|---:|
+|-----------------|-----------:|----------:|---------:|----------:|------------:|----------:|--------------:|
 | 1 May–Jun | 9,696 | 3.76% | $90 | $629 | 1.27% | 3.66% | 98.0% |
 | 2 Jul–Aug | 9,671 | 3.79% | $87 | $619 | 1.27% | 3.67% | 97.8% |
 | 3 Sep–Oct | 9,523 | 4.07% | $92 | $630 | 1.33% | 3.86% | 97.6% |
@@ -143,7 +143,7 @@ Pooled over all 28,890 rows: MAPE 3.87%, MAE $90, RMSE $626, median APE 1.29%, W
 The same locked hyperparameters, scored on every test row, with the training screen turned off:
 
 | Fold | Far labels kept in training | MAPE | MAE | RMSE | MedAPE | WAPE | Within ±5% |
-|---|---:|---:|---:|---:|---:|---:|---:|
+|---------|-------------------:|----------:|---------:|----------:|------------:|----------:|--------------:|
 | 1 | 275 of 19,110 | 4.53% | $107 | $632 | 1.87% | 4.34% | 90.1% |
 | 2 | 400 of 28,806 | 4.11% | $94 | $620 | 1.54% | 3.95% | 95.5% |
 | 3 | 533 of 38,477 | 4.39% | $100 | $631 | 1.58% | 4.17% | 94.7% |
@@ -161,6 +161,14 @@ A tree with month and day of year beats a tree with no time features (4.60% agai
 ![Figure 7. Fold 3, every row. Far labels are marked on the left. The boxes on the right omit them.](figures/fig7_fold3_diagnostics.png)
 
 The submitted model is fit on the 47,323 training rows that pass the screen. The 12,000 validation predictions have median $2,069, from $196 to $7,026.
+
+## 7.1 Follow-up model comparison
+
+The locked hybrid was retained after six challengers were evaluated on the same 28,890 rows. The fixed rule required a gain of at least 0.15 percentage points in mean MAPE, a paired 95% interval below zero and safeguards for individual folds, WAPE, RMSE and unseen cities. The closest challenger, an L1 residual tree trained on all labels, scored 3.8813% versus 3.8722%. Its MAPE difference was +0.0091 points, with a 7-day block-bootstrap interval of [+0.0038, +0.0141].
+
+The tested forward cross-fitted residual tree scored 4.7123% MAPE and lost 0.568 points in city holdouts. Early structural forecasts had a different error profile from those of the outer fit. A residual tree trained on those earlier errors can inherit their calendar bias. The regularized classifier for extreme outcomes had ROC-AUC 0.497–0.516. The 402 extreme outcomes accounted for 99.32% of squared error, including every row in the score.
+
+In three September–October stress repeats, eight cities at a time were withheld from training. Final November–December city outcomes remain unknown. Using a single recent market level in place of the available daily inputs raised the July–August MAPE from 3.79% to 6.19%. The technical appendix at `research/REPORT.md` gives all six challenger scores and intervals, matched city results, market scenarios and remaining limitations.
 
 # 8. December
 
@@ -180,7 +188,7 @@ Using each December day's mean `market_index` from `validation.csv` instead move
 
 * There is no untouched test. The quarterly shape was specified after seeing January–October, including the months in fold 3. Folds 1 and 2 are the selection score (3.78% MAPE). Fold 3 (4.07%) is a check on a window that was already inspected.
 * The label-gap threshold was set from the training labels, then frozen. It is not re-chosen inside each fold.
-* The tree is fit to in-sample residuals.
+* The residual tree is fit on errors from the same rows used by the structural stage. The forward cross-fitting result applies to the tested schedule.
 * One year cannot separate a quarter-end ramp from a one-off pattern in March, June and September. The June check above is the evidence that the ramp does not transfer cleanly.
 * The December market level is the late-October level, held flat. If December's market moves the way November–December does in the validation file, the lane moves by more than the submitted chart shows. The validation predictions themselves use each day's mean `market_index` across that day's validation batch.
 * If the hidden labels contain a similar far cluster, RMSE near $600 and MAPE near 4% is the relevant expectation. A filtered error near 1.5% describes the ordinary rows only.
