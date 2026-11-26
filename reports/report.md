@@ -1,7 +1,7 @@
 ---
 title: "Freight Rate Prediction — ML Engineer Assessment"
 subtitle: "Approach, validation design and December forecast"
-author: "[Candidate name]"
+author: "Berat Başpınar"
 date: "26 November 2026"
 ---
 
