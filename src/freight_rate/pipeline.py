@@ -61,15 +61,35 @@ def train_final_model():
     return model, state, info
 
 
+def _require_matching_ids(validation: pd.DataFrame, template: pd.DataFrame) -> None:
+    """Validation rows and the submission template must be the same set of loads."""
+    if "load_id" not in validation.columns or "load_id" not in template.columns:
+        raise ValueError("validation and template must both have a load_id column")
+    if validation["load_id"].duplicated().any():
+        raise ValueError("validation.csv contains duplicate load_ids")
+    if template["load_id"].duplicated().any():
+        raise ValueError("template contains duplicate load_ids")
+    if set(validation["load_id"]) != set(template["load_id"]):
+        raise ValueError("validation and template load_id sets do not match")
+    if len(validation) != len(template):
+        raise ValueError("validation and template row counts do not match")
+
+
 def predict_validation(model, state) -> pd.DataFrame:
-    validation = data.transform(data.load_validation(), state)
-    template = pd.read_csv(config.TEMPLATE_PATH)
-    predicted = pd.Series(model.predict(validation), index=validation["load_id"])
-    missing = ~template["load_id"].isin(predicted.index)
-    if missing.any():
-        raise ValueError("template contains load_ids that are not in validation.csv")
-    template["predicted_rate"] = predicted.reindex(template["load_id"]).round(2).to_numpy()
-    if template["predicted_rate"].isna().any() or (template["predicted_rate"] <= 0).any():
+    template_path = config.TEMPLATE_PATH
+    if not template_path.is_file():
+        raise FileNotFoundError(f"prediction template not found: {template_path}")
+    raw = data.load_validation()
+    template = pd.read_csv(template_path)
+    _require_matching_ids(raw, template)
+    validation = data.transform(raw, state)
+    predicted = np.asarray(model.predict(validation), dtype=float)
+    if predicted.shape != (len(validation),) or not np.isfinite(predicted).all():
+        raise ValueError("predictions must be finite for every validation row")
+    by_id = pd.Series(predicted, index=validation["load_id"])
+    template = template.copy()
+    template["predicted_rate"] = by_id.reindex(template["load_id"]).round(2).to_numpy()
+    if not np.isfinite(template["predicted_rate"].to_numpy()).all() or (template["predicted_rate"] <= 0).any():
         raise ValueError("predictions must be present and positive for every load")
     template.to_csv(config.PREDICTIONS_PATH, index=False)
     return template

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import sys
-import warnings
 from pathlib import Path
 
 import matplotlib
@@ -23,8 +22,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from freight_rate import config, data, features  # noqa: E402
 from freight_rate.models import HybridModel, flag_training_outliers  # noqa: E402
-
-warnings.filterwarnings("ignore")
 
 INK = "#1F2D33"
 TEAL = "#064A56"
@@ -155,13 +152,16 @@ def fig_data_quality(train_raw: pd.DataFrame, train: pd.DataFrame, validation: p
 
 
 def fig_time_structure(train: pd.DataFrame, validation: pd.DataFrame, expected: pd.Series) -> None:
-    fig, (top, bottom) = plt.subplots(2, 1, figsize=(11.5, 6.4), sharex=True, gridspec_kw={"height_ratios": [1, 1.1]})
+    fig, (top, bottom) = plt.subplots(
+        2, 1, figsize=(11.2, 5.6), sharex=True, layout="constrained",
+        gridspec_kw={"height_ratios": [1, 1.05]},
+    )
     daily_train = train.groupby("date")["market_index_day"].first()
     daily_val = validation.groupby("date")["market_index_day"].first()
     top.plot(daily_train.index, daily_train, color=TEAL, lw=1.1, label="Training period")
     top.plot(daily_val.index, daily_val, color=ACCENT, lw=1.1, label="Validation period (Nov-Dec)")
     top.set_ylabel("Daily market_index")
-    top.set_title("Market index: slow regime swings plus a 7-day cycle (peak Thu, trough Sun)")
+    top.set_title("Daily market index")
     top.legend(frameon=False, fontsize=8.5, loc="upper right")
 
     clean = ~train["label_outlier"]
@@ -170,8 +170,8 @@ def fig_time_structure(train: pd.DataFrame, validation: pd.DataFrame, expected: 
     bottom.plot(weekly.index, weekly, color=INK, lw=1.8, marker="o", ms=3)
     shade_quarter_end_months(bottom)
     bottom.axhline(0, color=MUTED, lw=0.8)
-    bottom.set_ylabel("Rate vs. model without\ntime terms (%)")
-    bottom.set_title("Unexplained by market: a step up each quarter and a ramp through each quarter-end month (shaded)")
+    bottom.set_ylabel("Residual with no time terms (%)")
+    bottom.set_title("Residual after distance, equipment, weight and market")
     bottom.xaxis.set_major_locator(mdates.MonthLocator())
     bottom.xaxis.set_major_formatter(mdates.DateFormatter("%b"))
     shade_quarter_end_months(top)
@@ -183,14 +183,20 @@ def fig_geography(train: pd.DataFrame, expected: pd.Series) -> None:
     residual = (np.log(train.loc[clean, config.TARGET]) - expected[clean]) * 100
     frame = train.loc[clean].assign(residual=residual)
     effect = frame.groupby("pickup").agg(lat=("pickup_lat", "first"), lon=("pickup_lon", "first"), premium=("residual", "mean"))
-    fig, axis = plt.subplots(figsize=(8.5, 4.6))
+    fig, axis = plt.subplots(figsize=(8.6, 4.3), layout="constrained")
     points = axis.scatter(effect["lon"], effect["lat"], c=effect["premium"], cmap="RdBu_r", vmin=-4, vmax=4, s=70, edgecolor=INK, lw=0.4)
-    for city, row in effect.iterrows():
-        if abs(row["premium"]) > 2.2:
-            axis.annotate(city, (row["lon"], row["lat"]), fontsize=7.5, xytext=(4, 3), textcoords="offset points")
+    placed = []
+    ranked = effect.reindex(effect["premium"].abs().sort_values(ascending=False).index)
+    for city, row in ranked.iterrows():
+        if any(abs(row["lon"] - lon) < 8 and abs(row["lat"] - lat) < 2.4 for lon, lat in placed):
+            continue
+        placed.append((row["lon"], row["lat"]))
+        axis.annotate(city, (row["lon"], row["lat"]), fontsize=7.5, xytext=(5, 4), textcoords="offset points")
+        if len(placed) == 5:
+            break
     fig.colorbar(points, ax=axis, label="Average rate premium for loads picked up here (%)")
     axis.set(xlabel="Longitude (as given)", ylabel="Latitude (as given)")
-    axis.set_title("Origin geography: Texas/South-Central pays more, Northeast/Great Lakes less")
+    axis.set_title("Pickup residual by origin")
     save(fig, "fig4_geography.png")
 
 
@@ -201,7 +207,7 @@ def fig_backtest_design() -> None:
         ("Fold 3", "2025-01-01", "2025-09-01", "2025-11-01"),
         ("Final", "2025-01-01", "2025-11-01", "2026-01-01"),
     ]
-    fig, axis = plt.subplots(figsize=(11.5, 2.6))
+    fig, axis = plt.subplots(figsize=(11.2, 2.4), layout="constrained")
     for i, (name, start, cut, end) in enumerate(folds):
         start, cut, end = map(pd.Timestamp, (start, cut, end))
         axis.barh(i, (cut - start).days, left=start, color=TEAL, height=0.55)
@@ -214,7 +220,7 @@ def fig_backtest_design() -> None:
     axis.xaxis.set_major_locator(mdates.MonthLocator())
     axis.xaxis.set_major_formatter(mdates.DateFormatter("%b"))
     axis.grid(axis="y", visible=False)
-    axis.set_title("Folds 1-2 choose the model. Fold 3 is reported and was not part of that choice.")
+    axis.set_title("Folds 1–2 select the model. Fold 3 is reported only.")
     save(fig, "fig5_backtest_design.png")
 
 
@@ -223,7 +229,7 @@ def fig_model_comparison() -> None:
     pivot = results.pivot(index="model", columns="fold", values="MAPE_%")
     order = pivot.mean(axis=1).sort_values(ascending=False).index
     pivot = pivot.loc[order]
-    fig, axis = plt.subplots(figsize=(11.5, 5.4))
+    fig, axis = plt.subplots(figsize=(11.2, 4.6))
     y = np.arange(len(pivot))
     means = pivot.mean(axis=1)
     chosen = locked_model_name()
@@ -236,8 +242,12 @@ def fig_model_comparison() -> None:
     axis.set_yticks(y, pivot.index, fontsize=8.5)
     axis.grid(axis="y", visible=False)
     axis.set_xlabel("MAPE on every test row (%). Bar = mean of 3 folds")
-    axis.set_title("Forward backtest. The highlighted model is the one locked on folds 1-2.")
-    axis.legend(frameon=False, fontsize=8.5, loc="upper right")
+    axis.set_title("All-rows MAPE")
+    axis.legend(
+        frameon=False, fontsize=8, ncol=3, loc="upper center", bbox_to_anchor=(0.62, -0.18)
+    )
+    fig.tight_layout()
+    fig.subplots_adjust(bottom=0.2)
     save(fig, "fig6_model_comparison.png")
 
 
@@ -258,7 +268,7 @@ def fig_fold3_diagnostics() -> None:
     left.plot(limit, limit, color=INK, lw=1)
     left.set(xlabel="Actual rate ($)", ylabel="Predicted rate ($)", xscale="log", yscale="log", xlim=limit, ylim=limit)
     left.legend(frameon=False, markerscale=2, fontsize=8.5)
-    left.set_title("Fold 3, every row: ordinary labels track, far labels do not")
+    left.set_title("All rows")
 
     ape = (ordinary["predicted_rate"] / ordinary[config.TARGET] - 1) * 100
     by_eq = [ape[ordinary["equipment"] == e] for e in EQUIPMENT_COLORS]
@@ -268,7 +278,7 @@ def fig_fold3_diagnostics() -> None:
         patch.set_alpha(0.6)
     right.axhline(0, color=INK, lw=0.8)
     right.set_ylabel("Prediction error on ordinary labels (%)")
-    right.set_title("Central error by equipment, far labels excluded from the boxes")
+    right.set_title("By equipment")
     save(fig, "fig7_fold3_diagnostics.png")
 
 
@@ -286,7 +296,7 @@ def fig_december_explained() -> None:
     axis.set_ylabel("Predicted rate ($)")
     axis.legend(frameon=False, fontsize=8.5, loc="upper left")
     axis.xaxis.set_major_formatter(mdates.DateFormatter("%b %d"))
-    axis.set_title("December. Only the date changes in the submitted line.")
+    axis.set_title("Submitted path and the validation-market sensitivity")
     save(fig, "fig8_december_explained.png")
 
 

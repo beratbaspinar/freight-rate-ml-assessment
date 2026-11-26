@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import warnings
 
 import pandas as pd
 
@@ -19,7 +18,6 @@ def _print_summary(summary: pd.DataFrame) -> None:
 
 
 def main() -> None:
-    warnings.filterwarnings("ignore", category=UserWarning)
     parser = argparse.ArgumentParser(prog="python -m freight_rate")
     parser.add_argument("command", choices=["select", "backtest", "predict", "all"])
     command = parser.parse_args().command

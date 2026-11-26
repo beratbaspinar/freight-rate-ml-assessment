@@ -71,8 +71,10 @@ def transform(frame: pd.DataFrame, state: PrepState) -> pd.DataFrame:
     out["weight"] = weight.fillna(equipment_median).fillna(state.weight_median)
     out["weight_at_cap"] = (out["weight"] >= config.WEIGHT_CAP).astype(int)
 
-    # Same-calendar-day mean of this frame only. Dates with no observed
-    # market_index fall back to the level estimated on the fit window.
+    # Same-calendar-day mean of this frame only. This is a batch-inference
+    # feature: every market_index on that date in the frame is treated as
+    # known together. A one-row-at-a-time forecast would not have it.
+    # Dates with no observed market_index fall back to the fit window.
     daily = out.groupby("date")["market_index"].mean()
     out["market_index_was_missing"] = out["market_index"].isna().astype(int)
     out["market_index_day"] = out["date"].map(daily).fillna(state.market_index_fallback)

@@ -32,21 +32,21 @@ Each city has one fixed coordinate pair, and some pairs are far from the real ci
 
 # 3. What the exploration showed
 
-![Rate versus distance, and the gap between ordinary labels and a far cluster](figures/fig1_rate_structure_and_outliers.png)
+![Figure 1. Rate against distance, and the separate cluster of labels.](figures/fig1_rate_structure_and_outliers.png)
 
 1. **Distance dominates.** On the final structural fit, the distance elasticity is 0.87. Longer hauls are cheaper per mile.
 2. **Equipment, weight and the daily market are stable multipliers.** Reefer is about +12.9% and Flatbed about +8.3% over Dry Van. Weight is about +3.0% per 10,000 lb. A 10% higher daily `market_index` is about +1.5% on the rate. Within a day the index is a level plus small noise, so the model uses that day's mean.
-3. **Calendar structure remains after the market is controlled** (Figure 3). Rates step up at quarter starts and rise through the last month of each quarter. December is such a month. This shape was read off the full January–October series, which is why September–October is not treated below as a fresh test.
-4. **Origin coordinates still move the residual by a few percent** (Figure 4). The tree's gain is concentrated on latitude and longitude.
+3. **Calendar structure remains after the market is controlled** (Figure 2). Rates step up at quarter starts and rise through the last month of each quarter. December is such a month. This shape was read off the full January–October series, which is why September–October is not treated below as a fresh test.
+4. **Origin coordinates still move the residual by a few percent** (Figure 3). The tree's gain is concentrated on latitude and longitude.
 5. **`quote_signal` is a weak feature.** Models with it and without it are compared in §6. The locked model does not use it.
 
-![Market index, and the rate level left after a fit with no time terms. Quarter-end months are shaded](figures/fig3_time_structure.png)
+![Figure 2. Daily market index, and the residual of a fit with no time terms. Quarter-end months are shaded.](figures/fig3_time_structure.png)
 
-![Pickup residual after distance, equipment, weight and market](figures/fig4_geography.png)
+![Figure 3. Pickup residual after distance, equipment, weight and market.](figures/fig4_geography.png)
 
 # 4. Data handling
 
-![Recorded weight, and counts of the issues below](figures/fig2_data_quality.png)
+![Figure 4. Recorded weight, and the row counts in the table below.](figures/fig2_data_quality.png)
 
 | Issue | Rows (train / validation) | Treatment |
 |---|---|---|
@@ -59,6 +59,8 @@ Each city has one fixed coordinate pair, and some pairs are far from the real ci
 
 Learnable steps are fit on the training side of each split: equipment weight medians, the market fallback, the Huber scaler and coefficients, the label screen, and the tree. The screen does not read the test labels. The same-day market mean is computed inside the frame being transformed, so a validation day uses that day's own `market_index` values. Those are features, not labels.
 
+The same-day mean assumes batch inference. Scoring a load uses every `market_index` on that date in the frame, including the other loads. A one-load forecast, made before the rest of that day's index values are known, would not have this feature. The validation predictions use it. The December chart does not: those rows have no `market_index`, and the level is the training constant described in §8.
+
 The 0.4 threshold sits in the gap between ordinary residuals and a separate cluster (roughly 0.2–0.5× or 2–5× the fitted rate). It was chosen by looking at that gap in the training labels, then applied unchanged inside each fold. A classifier on the features was not strong evidence that these rows are unpredictable, so the report does not claim that. They are left out of the fit because a log-error loss would be dominated by them. They stay in the published error.
 
 # 5. Validation
@@ -69,7 +71,7 @@ The task is a forecast: train through 31 October, predict 1 November–31 Decemb
 
 ## 5.2 Folds
 
-![Folds 1–2 are the selection window. Fold 3 is reported and was not used to choose the model.](figures/fig5_backtest_design.png)
+![Figure 5. Folds 1–2 are the selection window. Fold 3 is reported and was not used to choose the model.](figures/fig5_backtest_design.png)
 
 | Fold | Train | Test | Role |
 |---|---|---|---|
@@ -80,7 +82,7 @@ The task is a forecast: train through 31 October, predict 1 November–31 Decemb
 
 Primary metrics on every test row: MAPE, MAE, RMSE, median APE, WAPE, and the share within ±5%. WAPE is the sum of absolute errors divided by the sum of actual rates.
 
-A second set of metrics, prefixed `diag_` in the artifacts, drops test rows whose log residual against a structural fit on the training window exceeds 0.4. Building that mask uses the test label. Those rows are excluded from selection (`diagnostic=False`) and from the headline.
+The artifacts also contain a secondary slice, `diag_*`. It drops test rows whose absolute log residual against a structural fit on the training window exceeds 0.4, and building that slice reads the test label. Those rows stay inside the primary metrics and inside the selection score. Selection calls the evaluation with `diagnostic=False`, so the slice is not computed there and nothing is subtracted from the score.
 
 ## 5.3 How the model was chosen
 
@@ -100,9 +102,7 @@ log(rate) = 1.463 + 0.873·log(distance) + 0.121·Reefer + 0.080·Flatbed + 0.15
 
 `Q` is 0 in 2025 Q1, 1 in Q2, 2 in Q3 and 3 in Q4. `ramp` is 0 in the first two months of a quarter and equals day / days-in-month in March, June, September and December. Dry Van is the base equipment. The locked model has no `quote_signal` term.
 
-Huber's loss is quadratic for small residuals and linear outside a threshold. In scikit-learn that threshold is epsilon × scale_, not epsilon. Here epsilon is 1.35 and the estimated scale is 0.0224, so the linear region starts at 0.0302 in log(rate), about 3.1% in rate. Of the 47,323 rows used in the fit, 16,890 (35.7%) fall in that region. Huber is therefore doing real work on the shoulders of the ordinary residuals. The 677 far labels were removed before this fit, so Huber is not what handles them.
-
-The minimizer of this loss is not the conditional mean, and it is not the conditional median. With a default epsilon of 1.35 and more than a third of the fit rows in the linear region, it sits between those two.
+Huber's loss is quadratic for small residuals and linear outside a threshold. In scikit-learn that threshold is epsilon × scale_, not epsilon. Here epsilon is 1.35 and the estimated scale is 0.0224, so the linear region starts at 0.0302 in log(rate), about 3.1% in rate. Of the 47,323 rows used in the fit, 16,890 (35.7%) fall in that region. The 677 far labels were removed before this fit, so this count is among the rows that were kept.
 
 ## 6.2 Residual stage
 
@@ -110,9 +110,11 @@ LightGBM is trained on the in-sample log residual, log(y) − s(x), from the sam
 
 The tree does not receive month, day of year, or days since the origin. A split on those fields cannot place November and December anywhere except the October leaves. It does receive day of week, day of month, month within the quarter, days to quarter end, the ramp, coordinates, distance, equipment, weight and the daily market level. Most of its gain is on the coordinates.
 
+The saved booster carries the locked settings rather than the library defaults: 400 trees, 15 leaves, learning rate 0.03, `min_child_samples` 40, subsample 0.8 with `subsample_freq` 1, `colsample_bytree` 0.8, `reg_lambda` 1, seed 42. All 400 trees have exactly 15 leaves, and the smallest leaf has 40 rows, so both the leaf cap and the row floor bind. Each tree's root count is about 80% of the fit rows, in line with the subsample.
+
 # 7. Results
 
-![All-rows MAPE. The bar is the mean of three folds. The highlighted model was locked on folds 1 and 2.](figures/fig6_model_comparison.png)
+![Figure 6. All-rows MAPE. The bar is the mean of three folds. The highlighted model was locked on folds 1 and 2.](figures/fig6_model_comparison.png)
 
 Means below are the mean of the three fold scores. Every test row is included. RMSE is almost the same for every model because the far labels dominate a squared error.
 
@@ -130,13 +132,25 @@ Means below are the mean of the three fold scores. Every test row is included. R
 
 Locked model, by fold, every test row:
 
-| Fold | Rows | MAPE | MAE | RMSE | MedAPE | WAPE | Within ±5% | Diagnostic MAPE |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 May–Jun | 9,696 | 3.76% | $90 | $629 | 1.27% | 3.66% | 98.0% | 1.48% |
-| 2 Jul–Aug | 9,671 | 3.79% | $87 | $619 | 1.27% | 3.67% | 97.8% | 1.50% |
-| 3 Sep–Oct | 9,523 | 4.07% | $92 | $630 | 1.33% | 3.86% | 97.6% | 1.54% |
+| Fold | Rows | MAPE | MAE | RMSE | MedAPE | WAPE | Within ±5% |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 May–Jun | 9,696 | 3.76% | $90 | $629 | 1.27% | 3.66% | 98.0% |
+| 2 Jul–Aug | 9,671 | 3.79% | $87 | $619 | 1.27% | 3.67% | 97.8% |
+| 3 Sep–Oct | 9,523 | 4.07% | $92 | $630 | 1.33% | 3.86% | 97.6% |
 
-Pooled over all 28,890 rows: MAPE 3.87%, MAE $90, RMSE $626, median APE 1.29%, WAPE 3.73%, 97.8% within ±5%.
+Pooled over all 28,890 rows: MAPE 3.87%, MAE $90, RMSE $626, median APE 1.29%, WAPE 3.73%, 97.8% within ±5%. The secondary slice from §5.2, which is not part of this score, has MAPE 1.48%, 1.50% and 1.54% on the three folds.
+
+The same locked hyperparameters, scored on every test row, with the training screen turned off:
+
+| Fold | Far labels kept in training | MAPE | MAE | RMSE | MedAPE | WAPE | Within ±5% |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 275 of 19,110 | 4.53% | $107 | $632 | 1.87% | 4.34% | 90.1% |
+| 2 | 400 of 28,806 | 4.11% | $94 | $620 | 1.54% | 3.95% | 95.5% |
+| 3 | 533 of 38,477 | 4.39% | $100 | $631 | 1.58% | 4.17% | 94.7% |
+
+Keeping those training rows raises the all-rows error on every fold. The locked model still drops them from the fit only. The numbers above are in `artifacts/training_label_screen.csv`.
+
+Every city in the labelled file appears on 1 or 2 January. In each forward fold, every test load's pickup and delivery already occur in that fold's training window, so the unseen-city slice has 0 rows and the seen-city slice is the full test set in the table above. The eight cities absent from the whole training file are Allentown, Charlotte, Chicago, Jackson, Knoxville, Laredo, Norfolk and San Diego, on 1,447 validation loads. Those labels are hidden, and no error is reported for them.
 
 `quote_signal` does not earn its place. At the locked tree size, quarterly with the feature scores 3.81% on the selection folds and quarterly without it scores 3.78%. Across all three folds the two means are 3.87% and 3.87%. The simpler model is the one without it.
 
@@ -144,7 +158,7 @@ The quarterly trend earns its place on fold 2. A linear trend fitted through the
 
 A tree with month and day of year beats a tree with no time features (4.60% against 5.29%, and 6.25% on fold 3 for the tree with no time features). Both lose to the hybrid, which is the reason the time terms sit in the linear stage.
 
-![Fold 3, all rows. Far labels are marked on the left. The boxes on the right are the central error by equipment.](figures/fig7_fold3_diagnostics.png)
+![Figure 7. Fold 3, every row. Far labels are marked on the left. The boxes on the right omit them.](figures/fig7_fold3_diagnostics.png)
 
 The submitted model is fit on the 47,323 training rows that pass the screen. The 12,000 validation predictions have median $2,069, from $196 to $7,026.
 
@@ -152,15 +166,15 @@ The submitted model is fit on the 47,323 training rows that pass the screen. The
 
 The chart below is the file written by the supplied `score.py`. Both submission files passed its checks. `score.py` was not modified.
 
-![Output of score.py](../scorer_results/candidate_december.png)
+![Figure 8. December chart written by score.py.](../scorer_results/candidate_december.png)
 
 The chart file has no coordinates and no `market_index`. Lexington and Fort Wayne coordinates come from the training rows. The market level is the mean of the daily mean `market_index` over the last 28 training days, 4–31 October, which is 0.955. It is a constant. Lane, distance, equipment and weight are the constants already in the file. The locked model does not read `quote_signal`. The only thing that changes from row to row is the date, through `Q` (fixed in December), the ramp, and the recurring calendar fields.
 
 The submitted rate goes from $837.00 on 1 December to $867.94 on 31 December.
 
-Using each December day's mean `market_index` from `validation.csv` instead moves the same lane between $825 and $877. That series is in `artifacts/december_detail.csv` and in Figure 8. It is not the submitted chart. Those validation values are real features, but the chart's own caption says only the date changes, and the December file does not contain them.
+Using each December day's mean `market_index` from `validation.csv` instead moves the same lane between $825 and $877. That series is in `artifacts/december_detail.csv` and in Figure 9. It is not the submitted chart. The December file does not contain those values, and the chart caption says only the date changes.
 
-![Submitted December path, and the sensitivity that borrows validation market levels](figures/fig8_december_explained.png)
+![Figure 9. Submitted December path, with the market level held fixed, and the sensitivity that uses validation-day market levels.](figures/fig8_december_explained.png)
 
 # 9. Limitations
 
@@ -168,7 +182,7 @@ Using each December day's mean `market_index` from `validation.csv` instead move
 * The label-gap threshold was set from the training labels, then frozen. It is not re-chosen inside each fold.
 * The tree is fit to in-sample residuals.
 * One year cannot separate a quarter-end ramp from a one-off pattern in March, June and September. The June check above is the evidence that the ramp does not transfer cleanly.
-* The December market level is the late-October level, held flat. If December's market moves the way November–December does in the validation file, the lane moves by more than the submitted chart shows.
+* The December market level is the late-October level, held flat. If December's market moves the way November–December does in the validation file, the lane moves by more than the submitted chart shows. The validation predictions themselves use each day's mean `market_index` across that day's validation batch.
 * If the hidden labels contain a similar far cluster, RMSE near $600 and MAPE near 4% is the relevant expectation. A filtered error near 1.5% describes the ordinary rows only.
 * The organiser's scoring metric is not stated. These six numbers are reported so the result does not depend on picking the flattering one.
 
